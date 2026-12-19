@@ -1,22 +1,17 @@
 # StatoGraph
 
-A small Python command-line tool that turns a CSV file into a **bar or pie chart** in a few prompts. Pick a file, choose the columns, and get a chart, with no plotting code needed.
+A small Python desktop app that turns a CSV file into a **bar or pie chart**. Open a file, pick the columns, click Draw, with no plotting code needed.
 
 `Python` `pandas` `matplotlib` `tkinter`
 
 ## How it works
 
-1. A file dialog opens so you can choose a CSV file.
-2. StatoGraph loads it, reports how many rows it read, and lists every column as numeric or text.
-3. Choose **bar** or **pie**, then answer the prompts for which columns to use.
-4. The chart opens in a matplotlib window.
+1. Click **Open CSV…** and choose a file. StatoGraph reports how many rows it read.
+2. Choose **Bar** or **Pie**.
+3. Pick a **Categories** column (any column) and a **Values** column: either a numeric column, which is summed per category, or **(count rows)**, which counts each category.
+4. Click **Draw**. The chart appears in the window. Use the toolbar below it to zoom or save it as a PNG.
 
-| Chart | Categories | Values |
-|---|---|---|
-| **Bar** | Any column | Either the count of each category, or the sum of a numeric column per category (sorted largest first) |
-| **Pie** | Any column | Sum of a numeric column per category, shown with percentages |
-
-Input is validated throughout: unknown column names and invalid choices re-prompt, and empty files, non-numeric value columns and missing data give a clear error message instead of a traceback.
+Bar charts are sorted largest first, and pie charts show percentages. Problems such as an empty file or data that can't be plotted show an error dialog instead of a traceback.
 
 ## Run it
 
@@ -38,22 +33,9 @@ rent,50
 food,5
 ```
 
-```text
-Loaded 3 rows from 'expenses.csv'.
-
-Which chart would you like to create? (bar/pie): bar
-Available columns:
- - category (text)
- - amount (numeric)
-Enter the column to use for categories: category
-Use a numeric column for bar heights? (yes/no): yes
-Enter the numeric column for bar heights: amount
-```
-
-This opens a bar chart with rent at 50 and food at 15.
+Open it, choose **Bar**, set Categories to `category` and Values to `amount`, then click **Draw**. The chart shows rent at 50 and food at 15.
 
 ## Ideas for next
 
 - Line and scatter charts
-- Saving charts to PNG
-- Command-line arguments to skip the prompts
+- Command-line arguments to open a file directly
