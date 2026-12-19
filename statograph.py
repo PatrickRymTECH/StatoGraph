@@ -1,175 +1,111 @@
-"""Interactive CSV-to-chart helper.
-
-This script guides a user through selecting a CSV file and creating a bar or pie
-chart from its contents. It validates user input and provides friendly error
-messages when data cannot be graphed.
-"""
+"""StatoGraph: a small GUI that turns a CSV file into a bar or pie chart."""
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-from typing import Iterable, List
-
-import matplotlib.pyplot as plt
-import pandas as pd
-from pandas.api.types import is_numeric_dtype
 import tkinter as tk
-from tkinter import filedialog
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
 
+import pandas as pd
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from matplotlib.figure import Figure
+from pandas.api.types import is_numeric_dtype
 
-def select_csv_file() -> Path:
-    """Prompt the user to pick a CSV file via a file dialog.
-
-    Raises:
-        ValueError: If the user cancels the file selection dialog.
-    """
-
-    root = tk.Tk()
-    root.withdraw()
-    print("Please select a CSV file to load.")
-    filename = filedialog.askopenfilename(
-        title="Select a CSV file",
-        filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
-    )
-    root.update()
-    root.destroy()
-
-    if not filename:
-        raise ValueError("No file selected. Please choose a CSV file to continue.")
-
-    return Path(filename)
+COUNT = "(count rows)"
 
 
 def load_dataframe(path: Path) -> pd.DataFrame:
     """Load the CSV file at ``path`` into a DataFrame."""
-
-    if not path.exists():
-        raise FileNotFoundError(f"Cannot find file: {path}")
-
     df = pd.read_csv(path)
-
     if df.empty:
         raise ValueError("The selected CSV file is empty and cannot be graphed.")
-
     return df
 
 
-def display_columns(df: pd.DataFrame) -> None:
-    """Print available columns with their data types."""
-
-    print("Available columns:")
-    for name in df.columns:
-        dtype = "numeric" if is_numeric_dtype(df[name]) else "text"
-        print(f" - {name} ({dtype})")
-
-
-def prompt_choice(prompt: str, options: Iterable[str]) -> str:
-    """Prompt the user to select an option from a fixed list."""
-
-    option_list: List[str] = [opt.lower() for opt in options]
-    while True:
-        choice = input(prompt).strip().lower()
-        if choice in option_list:
-            return choice
-        print(f"Please choose one of: {', '.join(option_list)}")
-
-
-def prompt_column(df: pd.DataFrame, prompt: str) -> str:
-    """Prompt the user for a column name and validate it exists."""
-
-    available = set(df.columns)
-    while True:
-        column = input(prompt).strip()
-        if column in available:
-            return column
-        print("Column not found. Please pick from the columns listed above.")
-
-
-def ensure_numeric_column(df: pd.DataFrame, column: str) -> None:
-    """Ensure a column is numeric, raising a friendly error otherwise."""
-
-    if not is_numeric_dtype(df[column]):
-        raise ValueError(
-            f"Column '{column}' is not numeric. Choose a numeric column for values."
-        )
-
-
-def build_bar_chart(df: pd.DataFrame) -> None:
-    """Build and show a bar chart using user-selected columns."""
-
-    display_columns(df)
-    category_col = prompt_column(df, "Enter the column to use for categories: ")
-
-    numeric_columns = [col for col in df.columns if is_numeric_dtype(df[col])]
-    use_counts = True
-    value_col: str | None = None
-
-    if numeric_columns:
-        answer = prompt_choice(
-            "Use a numeric column for bar heights? (yes/no): ", ["yes", "no"]
-        )
-        use_counts = answer == "no"
-        if not use_counts:
-            value_col = prompt_column(df, "Enter the numeric column for bar heights: ")
-            ensure_numeric_column(df, value_col)
-
-    if use_counts:
-        grouped = df[category_col].value_counts()
-        if grouped.empty:
-            raise ValueError("No data available to count for the selected category.")
+def draw_chart(ax, df: pd.DataFrame, kind: str, category: str, value: str) -> None:
+    """Draw a bar or pie chart of ``category`` (counted, or summing ``value``) on ``ax``."""
+    if value == COUNT:
+        data = df[category].value_counts()
+        ylabel = "Count"
     else:
-        grouped = df.groupby(category_col)[value_col].sum()
-        if grouped.empty:
-            raise ValueError("No numeric data available to sum for the selected columns.")
+        data = df.groupby(category)[value].sum()
+        ylabel = f"Sum of {value}"
 
-    grouped.sort_values(ascending=False).plot(kind="bar")
-    plt.title("Bar Chart")
-    plt.xlabel(category_col)
-    plt.ylabel("Count" if use_counts else f"Sum of {value_col}")
-    plt.tight_layout()
-    plt.show()
+    if data.empty:
+        raise ValueError("No data available for the selected columns.")
 
-
-def build_pie_chart(df: pd.DataFrame) -> None:
-    """Build and show a pie chart using user-selected columns."""
-
-    display_columns(df)
-    category_col = prompt_column(df, "Enter the column to use for slice labels: ")
-    value_col = prompt_column(df, "Enter the numeric column for slice sizes: ")
-    ensure_numeric_column(df, value_col)
-
-    grouped = df.groupby(category_col)[value_col].sum()
-    if grouped.empty:
-        raise ValueError("No numeric data available to create a pie chart.")
-
-    grouped.plot(kind="pie", autopct="%1.1f%%")
-    plt.title("Pie Chart")
-    plt.ylabel("")
-    plt.tight_layout()
-    plt.show()
+    if kind == "bar":
+        data.sort_values(ascending=False).plot(kind="bar", ax=ax)
+        ax.set_xlabel(category)
+        ax.set_ylabel(ylabel)
+    else:
+        data.plot(kind="pie", ax=ax, autopct="%1.1f%%")
+        ax.set_ylabel("")
+    ax.set_title(f"{kind.title()} chart")
 
 
-def main() -> None:
-    """Run the CSV-to-chart workflow."""
+class App(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("StatoGraph")
+        self.df: pd.DataFrame | None = None
+        self.kind = tk.StringVar(value="bar")
+        self.category = tk.StringVar()
+        self.value = tk.StringVar()
 
-    try:
-        csv_path = select_csv_file()
-        df = load_dataframe(csv_path)
-        print(f"Loaded {len(df)} rows from '{csv_path.name}'.\n")
+        controls = ttk.Frame(self, padding=8)
+        controls.pack(fill="x")
+        ttk.Button(controls, text="Open CSV…", command=self.open_csv).pack(side="left")
+        ttk.Radiobutton(controls, text="Bar", variable=self.kind, value="bar").pack(side="left", padx=(12, 0))
+        ttk.Radiobutton(controls, text="Pie", variable=self.kind, value="pie").pack(side="left")
+        ttk.Label(controls, text="Categories:").pack(side="left", padx=(12, 4))
+        self.category_box = ttk.Combobox(controls, textvariable=self.category, state="readonly", width=15)
+        self.category_box.pack(side="left")
+        ttk.Label(controls, text="Values:").pack(side="left", padx=(12, 4))
+        self.value_box = ttk.Combobox(controls, textvariable=self.value, state="readonly", width=15)
+        self.value_box.pack(side="left")
+        ttk.Button(controls, text="Draw", command=self.draw).pack(side="left", padx=(12, 0))
 
-        chart_type = prompt_choice(
-            "Which chart would you like to create? (bar/pie): ", ["bar", "pie"]
+        self.status = ttk.Label(self, text="Open a CSV file to start.", padding=(8, 0))
+        self.status.pack(fill="x")
+
+        self.figure = Figure(figsize=(8, 5))
+        self.canvas = FigureCanvasTkAgg(self.figure, master=self)
+        NavigationToolbar2Tk(self.canvas, self)  # zoom and save-to-PNG buttons
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+
+    def open_csv(self) -> None:
+        filename = filedialog.askopenfilename(
+            title="Select a CSV file",
+            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
         )
+        if not filename:
+            return
+        try:
+            self.df = load_dataframe(Path(filename))
+        except Exception as exc:  # noqa: BLE001 - show any load error to the user
+            messagebox.showerror("Cannot load file", str(exc))
+            return
 
-        if chart_type == "bar":
-            build_bar_chart(df)
-        else:
-            build_pie_chart(df)
+        columns = list(self.df.columns)
+        numeric = [col for col in columns if is_numeric_dtype(self.df[col])]
+        self.category_box["values"] = columns
+        self.value_box["values"] = [COUNT, *numeric]
+        self.category.set(columns[0])
+        self.value.set(numeric[0] if numeric else COUNT)
+        self.status["text"] = f"Loaded {len(self.df)} rows from '{Path(filename).name}'."
 
-    except Exception as exc:  # noqa: BLE001 - broad to show clear user message
-        print(f"\nUnable to create chart: {exc}")
-        sys.exit(1)
+    def draw(self) -> None:
+        if self.df is None:
+            messagebox.showinfo("No data", "Open a CSV file first.")
+            return
+        self.figure.clear()
+        try:
+            draw_chart(self.figure.add_subplot(), self.df, self.kind.get(), self.category.get(), self.value.get())
+            self.figure.tight_layout()
+        except Exception as exc:  # noqa: BLE001 - show any plotting error to the user
+            messagebox.showerror("Cannot draw chart", str(exc))
+        self.canvas.draw()
 
 
 if __name__ == "__main__":
-    main()
+    App().mainloop()
